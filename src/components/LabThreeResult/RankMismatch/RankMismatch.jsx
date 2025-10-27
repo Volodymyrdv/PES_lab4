@@ -1,8 +1,8 @@
-import { useState, useContext } from 'react';
+import { useState, useContext, useEffect } from 'react';
 import './RankMismatch.css';
 import { SessionContext } from '../../../context/SessionContext';
 
-const RankMismatch = ({ ranks, criterion }) => {
+const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
   const [permutationResults, setPermutationResults] = useState(null);
   const { originalPhones } = useContext(SessionContext) || {};
 
@@ -67,146 +67,123 @@ const RankMismatch = ({ ranks, criterion }) => {
 
     const base = Array.from({ length: n }, (_, i) => i + 1);
 
-    const TOP_K = 200;
+    const TOP_K = 200; // kept for compatibility
     const RANDOM_TRIES = 300;
     const LOCAL_IMPROVE_SWAPS = 500;
 
-    const crit = String(criterion || '')
-      .toLowerCase()
-      .trim();
-    const isMix = crit.includes('mix') || crit.includes('minmax') || crit === 'minmax';
     const cmpAdd = (a, b) => a.total - b.total || a.max - b.max;
     const cmpMix = (a, b) => a.max - b.max || a.total - b.total;
-    const comparator = isMix ? cmpMix : cmpAdd;
-    const objective = (row) => (isMix ? row.max : row.total);
 
-    if (n <= 10) {
-      const gen = generatePermutationsGenerator(base);
-      const chunkSize = 2000;
-      let best = [];
+    // compute best permutation for a given mode (isMix)
+    const computeBestForMode = async (isMix) => {
+      const comparator = isMix ? cmpMix : cmpAdd;
+      const objective = (row) => (isMix ? row.max : row.total);
 
-      const processChunk = async () => {
+      // small n: brute force, track single best
+      if (n <= 10) {
+        const gen = generatePermutationsGenerator(base);
         let next = gen.next();
-        let count = 0;
-        const chunk = [];
-        while (!next.done && count < chunkSize) {
-          chunk.push(scorePermutation(next.value));
-          count += 1;
+        let best = null;
+        while (!next.done) {
+          const scored = scorePermutation(next.value);
+          if (!best || comparator(scored, best) < 0) best = scored;
           next = gen.next();
         }
+        return { best, limited: false };
+      }
 
-        best.push(...chunk);
-        best.sort(comparator);
-        if (best.length > TOP_K) best.length = TOP_K;
-
-        const minimal = best.length
-          ? isMix
-            ? Math.min(...best.map((r) => r.max))
-            : Math.min(...best.map((r) => r.total))
-          : undefined;
-
-        setPermutationResults({
-          n,
-          scored: best.slice(),
-          limited: false,
-          minimal,
-          mode: isMix ? 'minmax' : 'additivity'
-        });
-
-        if (!next.done) {
-          await new Promise((res) => setTimeout(res, 0));
-          return processChunk();
+      // large n: heuristics and local improvements
+      const candidates = [];
+      const seen = new Set();
+      const pushCandidate = (p) => {
+        const key = p.join(',');
+        if (!seen.has(key)) {
+          seen.add(key);
+          candidates.push(p.slice());
         }
       };
 
-      processChunk();
-      return;
-    }
+      pushCandidate(base.slice());
 
-    const candidates = [];
-    const seen = new Set();
-    const pushCandidate = (p) => {
-      const key = p.join(',');
-      if (!seen.has(key)) {
-        seen.add(key);
-        candidates.push(p.slice());
+      const avg = [];
+      for (let obj = 1; obj <= n; obj++) {
+        let sum = 0;
+        let count = 0;
+        for (let ei = 0; ei < ranks.length; ei++) {
+          const v = Number(ranks[ei][obj - 1]);
+          if (Number.isFinite(v)) {
+            sum += v;
+            count++;
+          }
+        }
+        avg.push({ id: obj, avg: count ? sum / count : Number.POSITIVE_INFINITY });
       }
+      const consensus = avg
+        .slice()
+        .sort((a, b) => a.avg - b.avg)
+        .map((x) => x.id);
+      pushCandidate(consensus);
+      pushCandidate(consensus.slice().reverse());
+
+      const rand = (a, b) => Math.floor(Math.random() * (b - a + 1)) + a;
+      for (let t = 0; t < RANDOM_TRIES; t++) {
+        const p = base.slice();
+        for (let i = p.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [p[i], p[j]] = [p[j], p[i]];
+        }
+
+        let bestP = p.slice();
+        let bestScore = objective(scorePermutation(bestP));
+        for (let iter = 0; iter < LOCAL_IMPROVE_SWAPS; iter++) {
+          const i = rand(0, n - 1);
+          const j = rand(0, n - 1);
+          if (i === j) continue;
+          [bestP[i], bestP[j]] = [bestP[j], bestP[i]];
+          const row = scorePermutation(bestP);
+          const val = objective(row);
+          if (val < bestScore) {
+            bestScore = val;
+          } else {
+            [bestP[i], bestP[j]] = [bestP[j], bestP[i]];
+          }
+        }
+
+        pushCandidate(bestP);
+      }
+
+      const scoredAll = candidates.map((p) => scorePermutation(p));
+      scoredAll.sort(comparator);
+      const best = scoredAll.length ? scoredAll[0] : null;
+      return { best, limited: true };
     };
 
-    pushCandidate(base.slice());
+    // run both modes (additivity and minmax) and store a single best for each
+    (async () => {
+      const addRes = await computeBestForMode(false);
+      const mixRes = await computeBestForMode(true);
 
-    const avg = [];
-    for (let obj = 1; obj <= n; obj++) {
-      let sum = 0;
-      let count = 0;
-      for (let ei = 0; ei < ranks.length; ei++) {
-        const v = Number(ranks[ei][obj - 1]);
-        if (Number.isFinite(v)) {
-          sum += v;
-          count++;
-        }
-      }
-      avg.push({ id: obj, avg: count ? sum / count : Number.POSITIVE_INFINITY });
-    }
-    const consensus = avg
-      .slice()
-      .sort((a, b) => a.avg - b.avg)
-      .map((x) => x.id);
-    pushCandidate(consensus);
-    pushCandidate(consensus.slice().reverse());
-
-    const rand = (a, b) => Math.floor(Math.random() * (b - a + 1)) + a;
-    for (let t = 0; t < RANDOM_TRIES; t++) {
-      const p = base.slice();
-      for (let i = p.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [p[i], p[j]] = [p[j], p[i]];
-      }
-
-      let bestP = p.slice();
-      let bestScore = objective(scorePermutation(bestP));
-      for (let iter = 0; iter < LOCAL_IMPROVE_SWAPS; iter++) {
-        const i = rand(0, n - 1);
-        const j = rand(0, n - 1);
-        if (i === j) continue;
-        [bestP[i], bestP[j]] = [bestP[j], bestP[i]];
-        const row = scorePermutation(bestP);
-        const val = objective(row);
-        if (val < bestScore) {
-          bestScore = val;
-        } else {
-          [bestP[i], bestP[j]] = [bestP[j], bestP[i]];
-        }
-      }
-
-      pushCandidate(bestP);
-    }
-
-    const scoredAll = candidates.map((p) => scorePermutation(p));
-    const scored = scoredAll.slice().sort(comparator).slice(0, TOP_K);
-
-    const minimal = scored.length
-      ? isMix
-        ? Math.min(...scored.map((r) => r.max))
-        : Math.min(...scored.map((r) => r.total))
-      : undefined;
-
-    setPermutationResults({
-      n,
-      scored,
-      limited: true,
-      minimal,
-      mode: isMix ? 'minmax' : 'additivity'
-    });
+      setPermutationResults({
+        n,
+        bestAdd: addRes.best,
+        bestMix: mixRes.best,
+        limitedAdd: addRes.limited,
+        limitedMix: mixRes.limited
+      });
+    })();
   };
+
+  // trigger calculation when parent signals (only when > 0 to avoid auto-run on mount)
+  useEffect(() => {
+    if (typeof calculateSignal === 'number' && calculateSignal > 0) {
+      handleCalculate();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [calculateSignal]);
 
   return (
     <div className='rm-container'>
-      <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12 }}>
-        <button className='export-button' onClick={handleCalculate}>
-          Обчислити
-        </button>
-      </div>
+      {/* calculation is triggered by parent via calculateSignal prop */}
 
       {ranks.map((rank, index) => (
         <div key={index} className='rm-expertCard'>
@@ -230,7 +207,7 @@ const RankMismatch = ({ ranks, criterion }) => {
       )}
 
       {permutationResults &&
-        permutationResults.scored &&
+        (permutationResults.bestAdd || permutationResults.bestMix) &&
         (() => {
           const n = permutationResults.n;
           const phones = originalPhones || [];
@@ -239,59 +216,61 @@ const RankMismatch = ({ ranks, criterion }) => {
             return p ? p.phone : `${k + 1}`;
           });
 
+          const renderSingleResult = (title, row) => {
+            if (!row)
+              return (
+                <div style={{ marginBottom: 12 }}>
+                  <h3>{title}</h3>
+                  <div className='rm-empty'>Немає результату</div>
+                </div>
+              );
+
+            return (
+              <div style={{ marginBottom: 16 }}>
+                <h3>{title}</h3>
+                <div style={{ overflowX: 'auto' }}>
+                  <table className='rm-table'>
+                    <thead>
+                      <tr>
+                        <th>Перестановка</th>
+                        {row.perExpert.map((_, ei) => (
+                          <th key={ei} className='rm-expertHeader'>
+                            Експерт {ei + 1}
+                          </th>
+                        ))}
+                        <th>СУМ</th>
+                        <th>Макс</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td>{row.permutation.join(' - ')}</td>
+                        {row.perExpert.map((s, i) => (
+                          <td className='rm-expertSum' key={i}>
+                            <strong>{s}</strong>
+                          </td>
+                        ))}
+                        <td className='rm-total'>
+                          <strong>{row.total}</strong>
+                        </td>
+                        <td className='rm-max'>
+                          <strong>{row.max}</strong>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          };
+
           return (
-            <div style={{ overflowX: 'auto' }}>
-              <table className='rm-table'>
-                <thead>
-                  <tr>
-                    <th rowSpan={2}>Перестановка</th>
-                    {ranks.map((_, ei) => (
-                      <th key={ei} colSpan={permutationResults.n + 1} className='rm-expertHeader'>
-                        Експерт {ei + 1}
-                      </th>
-                    ))}
-                    <th rowSpan={2}>СУМ</th>
-                    <th rowSpan={2}>Макс</th>
-                  </tr>
-                  <tr>
-                    {ranks.map((_, ei) =>
-                      phoneNames
-                        .map((name, k) => (
-                          <th key={`${ei}-${k}`} className='rm-phoneHeader'>
-                            {name}
-                          </th>
-                        ))
-                        .concat(
-                          <th key={`sum-${ei}`} className='rm-phoneHeader'>
-                            Сума
-                          </th>
-                        )
-                    )}
-                  </tr>
-                </thead>
-                <tbody>
-                  {permutationResults.scored.map((row, i) => (
-                    <tr key={i}>
-                      <td>{row.permutation.join(' - ')}</td>
-                      {row.perExpertDiffs.map((expertDiff, ei) =>
-                        expertDiff.diffs
-                          .map((d, k) => <td key={`${ei}-${k}`}>{d}</td>)
-                          .concat(
-                            <td className='rm-expertSum' key={`sum-${ei}`}>
-                              <strong>{expertDiff.sum}</strong>
-                            </td>
-                          )
-                      )}
-                      <td className='rm-total'>
-                        <strong>{row.total}</strong>
-                      </td>
-                      <td className='rm-max'>
-                        <strong>{row.max}</strong>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div>
+              {renderSingleResult(
+                'Additivity (адитивність) - найкращий',
+                permutationResults.bestAdd
+              )}
+              {renderSingleResult('MinMax (minmax) - найкращий', permutationResults.bestMix)}
             </div>
           );
         })()}

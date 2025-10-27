@@ -7,29 +7,29 @@ import './LabThreeResult.css';
 
 const LabThreeResult = () => {
   const navigate = useNavigate();
-  const [selectedMethod, setSelectedMethod] = useState('');
-  const [selectedIndicator, setSelectedIndicator] = useState('');
+  const [calculateSignal, setCalculateSignal] = useState(0);
 
   const { getRankfromExpertData, getMatrixFromExpertData } = useContext(SessionContext);
   return (
     <div>
-      <select value={selectedMethod} onChange={(e) => setSelectedMethod(e.target.value)}>
-        <option value=''>Select Metric</option>
-        <option value='rank'>Rank Mismatch</option>
-        <option value='hamming'>Hamming Metric</option>
-      </select>
-      <select value={selectedIndicator} onChange={(e) => setSelectedIndicator(e.target.value)}>
-        <option value=''>Select Criterion</option>
-        <option value='additivity'>Additivity</option>
-        <option value='mixmax'>MixMax</option>
-      </select>
+      <button onClick={() => setCalculateSignal((s) => s + 1)}>Обчислити</button>
       <button onClick={() => navigate('/')}>Go Back</button>
-      {selectedMethod === 'rank' && (
-        <RankMismatch ranks={getRankfromExpertData()} criterion={selectedIndicator} />
-      )}
-      {selectedMethod === 'hamming' && (
-        <HammingMetric matrix={getMatrixFromExpertData()} criterion={selectedIndicator} />
-      )}
+      <div style={{ marginTop: 12 }}>
+        <h3>Rank Mismatch</h3>
+        <RankMismatch
+          ranks={getRankfromExpertData()}
+          criterion={''}
+          calculateSignal={calculateSignal}
+        />
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <h3>Hamming Metric</h3>
+        <HammingMetric
+          matrix={getMatrixFromExpertData()}
+          criterion={''}
+          calculateSignal={calculateSignal}
+        />
+      </div>
     </div>
   );
 };

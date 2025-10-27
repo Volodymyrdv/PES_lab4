@@ -43,7 +43,7 @@ const App = () => {
                 📋 Експортувати результати ранжування в CSV
               </button>
               <button className='export-button' onClick={goTolab4}>
-                📊 Перейти до результатів лаб3
+                📊 Перейти до результатів лаб4
               </button>
             </div>
           </div>
