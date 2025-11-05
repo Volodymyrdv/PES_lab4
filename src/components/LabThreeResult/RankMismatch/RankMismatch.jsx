@@ -6,7 +6,6 @@ const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
   const [permutationResults, setPermutationResults] = useState(null);
   const { originalPhones } = useContext(SessionContext) || {};
 
-  // Генератор перестановок (Heap's algorithm)
   function* generatePermutationsGenerator(arr) {
     const n = arr.length;
     const a = arr.slice();
@@ -30,7 +29,6 @@ const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
     }
   }
 
-  // Обчислення "score" для перестановки
   const scorePermutation = (permutation) => {
     const n = permutation.length;
     const perExpertDiffs = ranks.map((expertRanks) => {
@@ -56,7 +54,6 @@ const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
     return { permutation, perExpert, perExpertDiffs, total, max };
   };
 
-  // Основна функція обчислення
   const handleCalculate = () => {
     if (!Array.isArray(ranks) || ranks.length === 0 || !Array.isArray(ranks[0])) {
       setPermutationResults({
@@ -79,12 +76,10 @@ const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
     const cmpAdd = (a, b) => a.total - b.total || a.max - b.max;
     const cmpMix = (a, b) => a.max - b.max || a.total - b.total;
 
-    // Обчислення найкращої перестановки для заданого режиму
     const computeBestForMode = async (isMix) => {
       const comparator = isMix ? cmpMix : cmpAdd;
       const objective = (row) => (isMix ? row.max : row.total);
 
-      // Малий n: перебір усіх перестановок
       if (n <= 10) {
         const gen = generatePermutationsGenerator(base);
         let next = gen.next();
@@ -97,7 +92,6 @@ const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
         return { best, limited: false };
       }
 
-      // Великий n: евристика та локальні поліпшення
       const candidates = [];
       const seen = new Set();
       const pushCandidate = (p) => {
@@ -165,7 +159,6 @@ const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
       return { best, limited: true };
     };
 
-    // Запуск обчислення для обох режимів
     (async () => {
       const addRes = await computeBestForMode(false);
       const mixRes = await computeBestForMode(true);
@@ -179,12 +172,10 @@ const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
     })();
   };
 
-  // Виклик розрахунку при зміні calculateSignal
   useEffect(() => {
     if (typeof calculateSignal === 'number' && calculateSignal > 0) {
       handleCalculate();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [calculateSignal]);
 
   return (

@@ -95,7 +95,6 @@ const HammingMetric = ({ matrix, criterion, calculateSignal }) => {
   const cancelRef = useRef(false);
 
   function* generatePermutations(arr) {
-    // simple Heap's algorithm generator
     const n = arr.length;
     const a = arr.slice();
     const c = Array(n).fill(0);
@@ -161,13 +160,11 @@ const HammingMetric = ({ matrix, criterion, calculateSignal }) => {
       return { permutation: perm.slice(), perExpertSums: perExpertDiffs, total, max, permTri };
     };
 
-    // compute best single permutation for both modes
 
     const computeBestForMode = async (isMix) => {
       const comparator = isMix ? cmpMix : cmpAdd;
       const objective = (row) => (isMix ? row.max : row.total);
 
-      // small n: brute force
       if (n <= 10) {
         const gen = generatePermutations(base);
         let next = gen.next();
@@ -180,7 +177,6 @@ const HammingMetric = ({ matrix, criterion, calculateSignal }) => {
         return { best, limited: false };
       }
 
-      // large n: heuristic candidates then choose best
       const candidates = [];
       const seen = new Set();
       const pushCandidate = (p) => {
@@ -262,12 +258,10 @@ const HammingMetric = ({ matrix, criterion, calculateSignal }) => {
     })();
   };
 
-  // trigger calculation when parent signals (only when > 0 to avoid auto-run on mount)
   useEffect(() => {
     if (typeof calculateSignal === 'number' && calculateSignal > 0) {
       handleCalculate();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [calculateSignal]);
 
   const isArray = Array.isArray(matrix);
