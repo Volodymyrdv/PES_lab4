@@ -6,6 +6,7 @@ const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
   const [permutationResults, setPermutationResults] = useState(null);
   const { originalPhones } = useContext(SessionContext) || {};
 
+  // Генератор перестановок (Heap's algorithm)
   function* generatePermutationsGenerator(arr) {
     const n = arr.length;
     const a = arr.slice();
@@ -29,6 +30,7 @@ const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
     }
   }
 
+  // Обчислення "score" для перестановки
   const scorePermutation = (permutation) => {
     const n = permutation.length;
     const perExpertDiffs = ranks.map((expertRanks) => {
@@ -50,12 +52,16 @@ const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
     const perExpert = perExpertDiffs.map((d) => d.sum);
     const total = perExpert.reduce((a, b) => a + b, 0);
     const max = perExpert.length ? Math.max(...perExpert) : 0;
+
     return { permutation, perExpert, perExpertDiffs, total, max };
   };
 
+  // Основна функція обчислення
   const handleCalculate = () => {
     if (!Array.isArray(ranks) || ranks.length === 0 || !Array.isArray(ranks[0])) {
-      setPermutationResults({ error: 'Немає валідних рангових даних (потрібен масив масивів).' });
+      setPermutationResults({
+        error: 'Немає валідних рангових даних (потрібен масив масивів).'
+      });
       return;
     }
 
@@ -66,20 +72,19 @@ const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
     }
 
     const base = Array.from({ length: n }, (_, i) => i + 1);
-
-    const TOP_K = 200; // kept for compatibility
+    const TOP_K = 200;
     const RANDOM_TRIES = 300;
     const LOCAL_IMPROVE_SWAPS = 500;
 
     const cmpAdd = (a, b) => a.total - b.total || a.max - b.max;
     const cmpMix = (a, b) => a.max - b.max || a.total - b.total;
 
-    // compute best permutation for a given mode (isMix)
+    // Обчислення найкращої перестановки для заданого режиму
     const computeBestForMode = async (isMix) => {
       const comparator = isMix ? cmpMix : cmpAdd;
       const objective = (row) => (isMix ? row.max : row.total);
 
-      // small n: brute force, track single best
+      // Малий n: перебір усіх перестановок
       if (n <= 10) {
         const gen = generatePermutationsGenerator(base);
         let next = gen.next();
@@ -92,7 +97,7 @@ const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
         return { best, limited: false };
       }
 
-      // large n: heuristics and local improvements
+      // Великий n: евристика та локальні поліпшення
       const candidates = [];
       const seen = new Set();
       const pushCandidate = (p) => {
@@ -118,6 +123,7 @@ const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
         }
         avg.push({ id: obj, avg: count ? sum / count : Number.POSITIVE_INFINITY });
       }
+
       const consensus = avg
         .slice()
         .sort((a, b) => a.avg - b.avg)
@@ -126,6 +132,7 @@ const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
       pushCandidate(consensus.slice().reverse());
 
       const rand = (a, b) => Math.floor(Math.random() * (b - a + 1)) + a;
+
       for (let t = 0; t < RANDOM_TRIES; t++) {
         const p = base.slice();
         for (let i = p.length - 1; i > 0; i--) {
@@ -135,6 +142,7 @@ const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
 
         let bestP = p.slice();
         let bestScore = objective(scorePermutation(bestP));
+
         for (let iter = 0; iter < LOCAL_IMPROVE_SWAPS; iter++) {
           const i = rand(0, n - 1);
           const j = rand(0, n - 1);
@@ -148,7 +156,6 @@ const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
             [bestP[i], bestP[j]] = [bestP[j], bestP[i]];
           }
         }
-
         pushCandidate(bestP);
       }
 
@@ -158,11 +165,10 @@ const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
       return { best, limited: true };
     };
 
-    // run both modes (additivity and minmax) and store a single best for each
+    // Запуск обчислення для обох режимів
     (async () => {
       const addRes = await computeBestForMode(false);
       const mixRes = await computeBestForMode(true);
-
       setPermutationResults({
         n,
         bestAdd: addRes.best,
@@ -173,7 +179,7 @@ const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
     })();
   };
 
-  // trigger calculation when parent signals (only when > 0 to avoid auto-run on mount)
+  // Виклик розрахунку при зміні calculateSignal
   useEffect(() => {
     if (typeof calculateSignal === 'number' && calculateSignal > 0) {
       handleCalculate();
@@ -183,8 +189,7 @@ const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
 
   return (
     <div className='rm-container'>
-      {/* calculation is triggered by parent via calculateSignal prop */}
-
+      {/* Вивід рангових даних експертів */}
       {ranks.map((rank, index) => (
         <div key={index} className='rm-expertCard'>
           <h2 className='rm-expertTitle'>Експерт №{index + 1}</h2>
@@ -202,10 +207,12 @@ const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
         </div>
       ))}
 
+      {/* Вивід помилки */}
       {permutationResults && permutationResults.error && (
         <div className='rm-empty'>{permutationResults.error}</div>
       )}
 
+      {/* Вивід результатів */}
       {permutationResults &&
         (permutationResults.bestAdd || permutationResults.bestMix) &&
         (() => {
@@ -225,10 +232,32 @@ const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
                 </div>
               );
 
+            const perSums = Array.isArray(row.perExpert) ? row.perExpert : [];
+            const total = Number(row.total) || perSums.reduce((a, b) => a + b, 0);
+            const ratios = perSums.map((s) => (s === 0 ? Number.POSITIVE_INFINITY : total / s));
+            const zeroIndices = perSums.map((s, i) => (s === 0 ? i : -1)).filter((i) => i >= 0);
+            let normalized = [];
+            if (zeroIndices.length > 0) {
+              normalized = perSums.map((_, i) =>
+                zeroIndices.includes(i) ? 1 / zeroIndices.length : 0
+              );
+            } else {
+              const sumRatios = ratios.reduce((a, b) => a + b, 0);
+              normalized = ratios.map((r) => (sumRatios === 0 ? 0 : r / sumRatios));
+            }
+            const maxNorm = normalized.length
+              ? Math.max(...normalized.map((v) => (Number.isFinite(v) ? v : 0)))
+              : 0;
+            const ideal = normalized.map((v) =>
+              maxNorm === 0 ? 0 : Number.isFinite(v) ? v / maxNorm : 0
+            );
+
             return (
               <div style={{ marginBottom: 16 }}>
                 <h3>{title}</h3>
-                <div style={{ overflowX: 'auto' }}>
+
+                {/* Таблиця підсумків */}
+                <div style={{ marginBottom: 8 }}>
                   <table className='rm-table'>
                     <thead>
                       <tr>
@@ -256,6 +285,54 @@ const RankMismatch = ({ ranks, criterion, calculateSignal }) => {
                         <td className='rm-max'>
                           <strong>{row.max}</strong>
                         </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Детальна таблиця по експертах */}
+                <div style={{ overflowX: 'auto' }}>
+                  <div style={{ marginBottom: 8 }}>
+                    <strong>Перестановка:</strong> {row.permutation.join(' - ')}
+                  </div>
+                  <table className='rm-table'>
+                    <thead>
+                      <tr>
+                        <th>Експерт</th>
+                        <th>Відстань</th>
+                        <th>Нормалізація</th>
+                        <th>Нормалізація (%)</th>
+                        <th>Ідеалізація</th>
+                        <th>Ідеалізація (%)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {perSums.map((s, i) => (
+                        <tr key={i}>
+                          <td>Експерт {i + 1}</td>
+                          <td className='rm-expertSum'>
+                            <strong>{s}</strong>
+                          </td>
+                          <td>{(Number.isFinite(normalized[i]) ? normalized[i] : 0).toFixed(4)}</td>
+                          <td>
+                            {Number.isFinite(normalized[i])
+                              ? (normalized[i] * 100).toFixed(2)
+                              : '0.00'}
+                            %
+                          </td>
+                          <td>{(Number.isFinite(ideal[i]) ? ideal[i] : 0).toFixed(4)}</td>
+                          <td>
+                            {Number.isFinite(ideal[i]) ? (ideal[i] * 100).toFixed(2) : '0.00'}%
+                          </td>
+                        </tr>
+                      ))}
+                      <tr>
+                        <td style={{ fontWeight: 700 }}>Всього</td>
+                        <td style={{ fontWeight: 700 }}>{row.total}</td>
+                        <td />
+                        <td />
+                        <td />
+                        <td />
                       </tr>
                     </tbody>
                   </table>

@@ -27,29 +27,6 @@ const HammingMetric = ({ matrix, criterion, calculateSignal }) => {
     return upperTriangular;
   };
 
-  const calculateHammingDistanceSum = (expertTriangular, permutationTriangular) => {
-    let sum = 0;
-    for (let i = 0; i < expertTriangular.length; i++) {
-      sum += Math.abs(expertTriangular[i] - permutationTriangular[i]);
-    }
-    return sum;
-  };
-
-  const renderPermUpperTri = (perm) => {
-    // compute pos map and then upper-triangular vector as sequence of 1/-1
-    if (!Array.isArray(perm) || perm.length === 0) return '';
-    const n = perm.length;
-    const pos = new Array(n);
-    for (let i = 0; i < n; i++) pos[perm[i] - 1] = i;
-    const out = [];
-    for (let i = 0; i < n; i++) {
-      for (let j = i + 1; j < n; j++) {
-        out.push(pos[i] > pos[j] ? -1 : 1);
-      }
-    }
-    return out.join(',');
-  };
-
   const matrixUpdate = (arr) => {
     const n = arr.length;
     const m = [];
@@ -168,7 +145,6 @@ const HammingMetric = ({ matrix, criterion, calculateSignal }) => {
     const base = Array.from({ length: n }, (_, i) => i + 1);
 
     const expertTris = matrix.map((expertMat) => getUpperTriangular(expertMat));
-
     const scorePermutation = (perm) => {
       const permPhones = perm.map((val) => ({ id: val }));
       const permMatrix = matrixUpdate(permPhones);
@@ -350,33 +326,111 @@ const HammingMetric = ({ matrix, criterion, calculateSignal }) => {
               return (
                 <div style={{ marginBottom: 16 }}>
                   <h3>{title}</h3>
+
+                  {/* Old summary table */}
+                  <div style={{ marginBottom: 8 }}>
+                    <table className='rm-table'>
+                      <thead>
+                        <tr>
+                          <th>Перестановка</th>
+                          {row.perExpertSums.map((_, ei) => (
+                            <th key={ei} className='rm-expertHeader'>
+                              Експерт {ei + 1}
+                            </th>
+                          ))}
+                          <th>СУМ</th>
+                          <th>Макс</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td style={{ whiteSpace: 'nowrap' }}>{row.permutation.join(' - ')}</td>
+                          {row.perExpertSums.map((s, i) => (
+                            <td key={i}>
+                              <strong>{s}</strong>
+                            </td>
+                          ))}
+                          <td>
+                            <strong>{row.total}</strong>
+                          </td>
+                          <td>
+                            <strong>{row.max}</strong>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* New detailed per-expert breakdown */}
+                  <div style={{ marginBottom: 8 }}>
+                    <strong>Перестановка:</strong> {row.permutation.join(' - ')}
+                  </div>
                   <table className='rm-table'>
                     <thead>
                       <tr>
-                        <th>Перестановка</th>
-                        {row.perExpertSums.map((_, ei) => (
-                          <th key={ei} className='rm-expertHeader'>
-                            Експерт {ei + 1}
-                          </th>
-                        ))}
-                        <th>СУМ</th>
-                        <th>Макс</th>
+                        <th>Експерт</th>
+                        <th>Відстань</th>
+                        <th>Нормалізація</th>
+                        <th>Нормалізація (%)</th>
+                        <th>Ідеалізація</th>
+                        <th>Ідеалізація (%)</th>
                       </tr>
                     </thead>
                     <tbody>
+                      {(() => {
+                        const perSums = Array.isArray(row.perExpertSums) ? row.perExpertSums : [];
+                        const total = Number(row.total) || perSums.reduce((a, b) => a + b, 0);
+                        const ratios = perSums.map((s) =>
+                          s === 0 ? Number.POSITIVE_INFINITY : total / s
+                        );
+                        const zeroIndices = perSums
+                          .map((s, i) => (s === 0 ? i : -1))
+                          .filter((i) => i >= 0);
+                        let normalized = [];
+                        if (zeroIndices.length > 0) {
+                          normalized = perSums.map((_, i) =>
+                            zeroIndices.includes(i) ? 1 / zeroIndices.length : 0
+                          );
+                        } else {
+                          const sumRatios = ratios.reduce((a, b) => a + b, 0);
+                          normalized = ratios.map((r) => (sumRatios === 0 ? 0 : r / sumRatios));
+                        }
+                        const maxNorm = normalized.length
+                          ? Math.max(...normalized.map((v) => (Number.isFinite(v) ? v : 0)))
+                          : 0;
+                        const ideal = normalized.map((v) =>
+                          maxNorm === 0 ? 0 : Number.isFinite(v) ? v / maxNorm : 0
+                        );
+
+                        return perSums.map((s, i) => (
+                          <tr key={i}>
+                            <td>Експерт {i + 1}</td>
+                            <td>
+                              <strong>{s}</strong>
+                            </td>
+                            <td>
+                              {(Number.isFinite(normalized[i]) ? normalized[i] : 0).toFixed(4)}
+                            </td>
+                            <td>
+                              {Number.isFinite(normalized[i])
+                                ? (normalized[i] * 100).toFixed(2)
+                                : '0.00'}
+                              %
+                            </td>
+                            <td>{(Number.isFinite(ideal[i]) ? ideal[i] : 0).toFixed(4)}</td>
+                            <td>
+                              {Number.isFinite(ideal[i]) ? (ideal[i] * 100).toFixed(2) : '0.00'}%
+                            </td>
+                          </tr>
+                        ));
+                      })()}
                       <tr>
-                        <td style={{ whiteSpace: 'nowrap' }}>{row.permutation.join(' - ')}</td>
-                        {row.perExpertSums.map((s, i) => (
-                          <td key={i}>
-                            <strong>{s}</strong>
-                          </td>
-                        ))}
-                        <td>
-                          <strong>{row.total}</strong>
-                        </td>
-                        <td>
-                          <strong>{row.max}</strong>
-                        </td>
+                        <td style={{ fontWeight: 700 }}>Всього</td>
+                        <td style={{ fontWeight: 700 }}>{row.total}</td>
+                        <td />
+                        <td />
+                        <td />
+                        <td />
                       </tr>
                     </tbody>
                   </table>
